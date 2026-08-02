@@ -127,6 +127,13 @@ defmodule AWSAuth.Req do
     )
   end
 
+  @signature_headers [
+    "authorization",
+    "x-amz-date",
+    "x-amz-content-sha256",
+    "x-amz-security-token"
+  ]
+
   # Sign a Req request with AWS Signature V4
   defp sign_request(req, credentials, service, region) do
     method = String.upcase(to_string(req.method))
@@ -134,8 +141,15 @@ defmodule AWSAuth.Req do
 
     # Normalize headers - Req uses %{key => [value]} format
     # Convert to %{key => value} for signing
+    # A request step re-runs on every Req retry, against the struct the previous
+    # attempt left behind. Signature material written by that attempt must go:
+    # `x-amz-date` in particular is honoured when already present, so keeping it
+    # would re-send the first attempt's timestamp and AWS rejects it as expired
+    # once it is five minutes old.
     headers =
-      Map.new(req.headers, fn {k, v} ->
+      req.headers
+      |> Map.drop(@signature_headers)
+      |> Map.new(fn {k, v} ->
         {k, if(is_list(v), do: List.first(v), else: v)}
       end)
 
